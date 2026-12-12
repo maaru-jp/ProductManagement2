@@ -5673,7 +5673,7 @@ function orderKeyMap_(headers) {
     ["剩餘", "remaining"],
     ["到期日", "expireDate"],
     ["狀態", "status"],
-    ["出貨狀態", "status"],
+    ["出貨狀態", "shipStatus"],
     ["商品內容", "product"],
     ["商品圖", "productImage"],
     ["圖片網址", "productImage"],
@@ -5834,7 +5834,7 @@ function findOrderRowsById_(sheet, id, headers) {
   var found = {};
   for (var i = 0; i < idCols.length; i++) {
     var col1 = idCols[i] + 1;
-    var colValues = sheet.getRange(2, col1, lastRow, col1).getValues();
+    var colValues = sheet.getRange(2, col1, lastRow - 1, 1).getValues();
     for (var r = 0; r < colValues.length; r++) {
       if (normalizeOrderId_(colValues[r][0]) === safeId) {
         found[r + 2] = true;
@@ -6203,8 +6203,8 @@ function getOrderById_(sheet, id, ss) {
   var cardCol = findMemberCardColumnIndex_(headers);
   var lastCol = Math.max(sheet.getLastColumn(), headers.length);
   var rowIdx = rows[0];
-  var values = sheet.getRange(rowIdx, 1, rowIdx, lastCol).getValues()[0];
-  var display = sheet.getRange(rowIdx, 1, rowIdx, lastCol).getDisplayValues()[0];
+  var values = sheet.getRange(rowIdx, 1, 1, lastCol).getValues()[0];
+  var display = sheet.getRange(rowIdx, 1, 1, lastCol).getDisplayValues()[0];
   var obj = parseOrderObjectFromRowCells_(headers, keyMap, cardCol, values, display, false);
   if (!obj) return null;
   var enriched = enrichOrdersMemberCardFromLedger_([obj], ss || SpreadsheetApp.getActiveSpreadsheet());
@@ -7072,11 +7072,12 @@ function enrichOrderForSheetWrite_(order, ss) {
   order = order || {};
   ss = ss || SpreadsheetApp.getActiveSpreadsheet();
   try {
-    var orderSheet = getOrderSheet(ss);
-    var allOrders = orderSheet ? getOrders(orderSheet) : [];
-    var pointsSheet = getPointsSheet(ss);
-    var ledger = pointsSheet ? getPointsLedger(pointsSheet) : [];
-    var card = resolveMemberCardForOrderFromContext_(order, allOrders, ledger, ss);
+    var existingCard = normalizeMemberCardNo_(order.memberCardNo);
+    var card = existingCard;
+    // 已有 13 碼卡號時不要整表重讀（會讓待處理訂單儲存逾時／失敗）
+    if (!isValidMemberCardNo_(card)) {
+      card = resolveMemberCardForOrderFromContext_(order, [], [], ss);
+    }
     if (isValidMemberCardNo_(card)) {
       order.memberCardNo = card;
       // 會員名單寫入失敗不可阻擋訂單寫入「歷史訂單」
@@ -7176,8 +7177,8 @@ function persistPointsLedgerMemberCards_(sheet, ledger) {
   if (cardCol < 0) return 0;
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return 0;
-  var data = sheet.getRange(2, 1, lastRow, headers.length).getValues();
-  var display = sheet.getRange(2, 1, lastRow, headers.length).getDisplayValues();
+  var data = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  var display = sheet.getRange(2, 1, lastRow - 1, headers.length).getDisplayValues();
   var byId = {};
   for (var i = 0; i < ledger.length; i++) {
     var rec = ledger[i];
