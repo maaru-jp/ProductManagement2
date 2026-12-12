@@ -1362,7 +1362,7 @@
           <h3 class="text-lg font-semibold text-slate-800">訂單詳情 (新訂單)</h3>
           <button type="button" id="orderModalClose" class="p-1 rounded hover:bg-slate-100 text-slate-500" aria-label="關閉">✕</button>
         </div>
-        <form id="orderForm" class="p-6 space-y-5">
+        <form id="orderForm" class="p-6 space-y-5" novalidate>
           <div>
             <label class="block text-xs font-medium text-slate-500 mb-1">訂單編號</label>
             <input type="text" id="orderId" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono" placeholder="留空自動產生，或輸入如 ORD00001（共5碼數字）" maxlength="12" />
@@ -9038,8 +9038,8 @@
           }
           syncOrderItemsStateFromEditor_();
           if (editId) {
-            var ord = orders.find(function(o) { return o.id === editId; });
-            if (ord) {
+            var applyEditedFields_ = function(ord) {
+              if (!ord) return null;
               ord.memberCardNo = data.memberCardNo;
               ord.groupName = data.groupName || "";
               ord.customerName = data.customerName;
@@ -9070,20 +9070,33 @@
               applyCrossOrderCreditTransfer_(ord);
               var loyaltyResult = applyLoyaltyToOrder_(ord, null);
               ord = loyaltyResult.order;
+              upsertLocalOrderMemory_(ord);
               saveOrders();
               renderOrders();
               closeOrderModal();
-              showOrderMessage("訂單已更新（含 " + ord.items.length + " 筆品項）");
+              showOrderMessage("訂單已更新（含 " + (ord.items ? ord.items.length : 0) + " 筆品項）");
               var targetId = normalizeOrderIdToken_(ord.creditOutToOrderId || "");
-              var targetOrd = targetId
-                ? (orders || []).find(function(o) { return normalizeOrderIdToken_(o.id) === targetId; })
-                : null;
+              var targetOrd = targetId ? findLocalOrderById_(targetId) : null;
               upsertOrderWithPointsSync_(ord, loyaltyResult.pointsChanged, "訂單已更新（試算表已同步）").then(function() {
                 if (targetOrd) return upsertOrderWithPointsSync_(targetOrd, false, "");
               }).finally(function() {
                 if (submitBtn) submitBtn.disabled = false;
               });
-            }
+              return ord;
+            };
+            var existingOrd = findLocalOrderById_(editId);
+            var loadEdit = (existingOrd && !orderNeedsFullDetail_(existingOrd))
+              ? Promise.resolve(existingOrd)
+              : ensureFullOrder_(editId, { skipSave: true }).then(function(full) { return full || existingOrd; });
+            loadEdit.then(function(ord) {
+              if (!applyEditedFields_(ord)) {
+                showOrderMessage("找不到訂單 " + editId + "，無法儲存", true);
+                if (submitBtn) submitBtn.disabled = false;
+              }
+            }).catch(function(err) {
+              showOrderMessage((err && err.message) || "載入訂單失敗，無法儲存", true);
+              if (submitBtn) submitBtn.disabled = false;
+            });
           } else {
             var selfIdDraft = normalizeOrderIdToken_((document.getElementById("orderId") && document.getElementById("orderId").value) || "");
             var othersNew = getActiveCustomerOrders_(data.customerName, data.phone, selfIdDraft).filter(function(o) { return o.status !== "已完成"; });
